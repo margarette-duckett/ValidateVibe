@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "validatevibe"
+version = "0.1.0"
+description = "Static security scanner for web application code"
+requires-python = ">=3.10"
+
+[project.scripts]
+validatevibe = "validatevibe.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
