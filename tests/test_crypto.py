@@ -32,3 +32,20 @@ def test_secrets_are_redacted_in_output():
     findings = run("vulnerable", "secrets.js")
     assert "Zq8mV2xLp9TrW4nB" not in findings[0].code
     assert "Zq****" in findings[0].code
+
+
+def test_flags_weak_crypto():
+    findings = run("vulnerable", "weak_crypto.js")
+    assert [(f.rule_id, f.line) for f in findings] == [
+        ("VV-CRY-003", 1),
+        ("VV-CRY-003", 2),
+        ("VV-CRY-004", 3),
+        ("VV-CRY-004", 4),
+        ("VV-CRY-004", 5),
+        ("VV-CRY-005", 6),
+        ("VV-CRY-005", 7),
+    ]
+
+
+def test_ignores_safe_crypto():
+    assert run("safe", "weak_crypto_safe.js") == []
