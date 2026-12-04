@@ -1,11 +1,11 @@
 import argparse
 from pathlib import Path
 
-from validatevibe.rules import injection
+from validatevibe.rules import crypto, injection
 
 SCAN_EXTENSIONS = {".js", ".jsx", ".ts", ".tsx", ".html", ".htm"}
 SKIP_DIRS = {"node_modules", ".git", ".venv"}
-RULES = [injection.check]
+RULES = [injection.check, crypto.check]
 
 
 def find_files(target):
