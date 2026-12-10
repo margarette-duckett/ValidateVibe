@@ -1,8 +1,10 @@
 import re
 
+from validatevibe.dataflow import resolve
 from validatevibe.finding import Finding
 
-# catch (e) { }   catch { }   including blocks that only contain comments
+# catch (e) { }   catch { }   including blocks that only contain comments.
+# (?<!\.) means "not preceded by a dot", so promise .catch(...) is left to the next pattern.
 EMPTY_CATCH = re.compile(
     r"(?<!\.)\bcatch\s*(?:\([^)]*\))?\s*\{(?:\s|//[^\n]*|/\*.*?\*/)*\}",
     re.DOTALL,
@@ -20,6 +22,11 @@ SEND = r"\bres(?:ponse)?\b[^;\n]*?\.(?:send|json|end|write)\s*\("
 ERROR_TO_CLIENT = re.compile(
     SEND + r"(?:[^;\n]*\b(?:err|error|ex|e)\.stack\b|\s*(?:err|error|ex|e)\s*\))"
 )
+
+# res.send(details)  where the argument is a bare variable
+SEND_WITH_VARIABLE = re.compile(SEND + r"\s*(?P<name>[A-Za-z_$][\w$]*)\s*\)")
+STACK_EXPRESSION = re.compile(r"(?:err|error|ex|e)\.stack")
+ERROR_NAMES = {"err", "error", "ex", "e"}  # already handled by ERROR_TO_CLIENT
 
 
 def check(path, text):
@@ -69,6 +76,27 @@ def check(path, text):
                 "CWE-209",
                 number,
                 "Stack traces and raw error objects reveal file paths, library versions, and internals that help an attacker.",
+                "Log the details on the server and send the client a generic message, optionally with an error ID.",
+            )
+
+    # Error details sent to the client through a variable
+    for index, line in enumerate(lines):
+        if line.strip().startswith("//"):
+            continue
+        match = SEND_WITH_VARIABLE.search(line)
+        if not match or match.group("name") in ERROR_NAMES:
+            continue
+
+        name = match.group("name")
+        resolved = resolve(lines, index, name)
+        if resolved and STACK_EXPRESSION.fullmatch(resolved[0]):
+            add(
+                "VV-EXC-002",
+                "Error details sent to the client",
+                "medium",
+                "CWE-209",
+                index + 1,
+                f"'{name}' holds an error stack trace (assigned on line {resolved[1]}), which reveals file paths and internals to an attacker.",
                 "Log the details on the server and send the client a generic message, optionally with an error ID.",
             )
 
