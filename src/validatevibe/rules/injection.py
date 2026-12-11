@@ -12,7 +12,15 @@ FIXED_ASSIGNMENT = re.compile(rf"^{STRING}\s*;?\s*(?://.*)?$")
 # For function calls:  eval("1 + 1");  (the argument is a fixed string, then the closing paren)
 FIXED_ARGUMENT = re.compile(rf"^{STRING}\s*\)")
 
-SQL_CALL = r"\.(?:query|execute|raw|\$queryRawUnsafe|\$executeRawUnsafe)\s*\(\s*"
+# Function() accepts zero or more literal arguments; the last is the body.
+FIXED_FUNCTION_ARGUMENTS = re.compile(rf"^(?:{STRING}\s*(?:,\s*{STRING}\s*)*)?\)")
+
+# SQLite methods are generic names; restrict these to common DB receivers.
+# Keep the original database methods and reuse this prefix for both SQL checks.
+SQL_CALL = (
+    r"(?:\.(?:query|execute|raw|\$queryRawUnsafe|\$executeRawUnsafe)"
+    r"|(?<![\w$])(?:db|database|sqliteDb|sqlite)\s*\.\s*(?:get|all|run|exec))\s*\(\s*"
+)
 SQL_VERB = r"\b(?:select|insert|update|delete|drop)\b"
 
 # "SELECT ... " +    or    'SELECT ... ' +
@@ -54,6 +62,16 @@ CHECKS = [
         "fix": "Avoid eval. Parse data with JSON.parse, or use a lookup table of allowed actions instead of running strings.",
     },
     {
+        "rule_id": "VV-INJ-002",
+        "pattern": re.compile(r"(?<![\w$.])Function\s*\((?P<value>.*)"),
+        "fixed": FIXED_FUNCTION_ARGUMENTS,
+        "title": "Function() called with a non-constant value",
+        "severity": "high",
+        "cwe": "CWE-95",
+        "why": "Function constructs executable JavaScript from strings. Dynamic input can change the code that runs.",
+        "fix": "Avoid dynamic code execution. For calculations, use a restricted mathematical expression parser; for other tasks, use explicit functions or parse data with JSON.parse.",
+    },
+    {
         "rule_id": "VV-INJ-003",
         "pattern": re.compile(r"\bdocument\.write(?:ln)?\s*\((?P<value>.*)"),
         "fixed": FIXED_ARGUMENT,
@@ -77,7 +95,7 @@ CHECKS = [
 
 # db.query(sql)  where the argument is a bare variable, not a string
 SQL_CALL_WITH_VARIABLE = re.compile(
-    r"\.(?:query|execute|raw|\$queryRawUnsafe|\$executeRawUnsafe)\s*\(\s*(?P<name>[A-Za-z_$][\w$]*)\s*[,)]"
+    SQL_CALL + r"(?P<name>[A-Za-z_$][\w$]*)\s*[,)]", re.IGNORECASE
 )
 
 

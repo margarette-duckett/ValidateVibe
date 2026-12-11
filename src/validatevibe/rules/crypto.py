@@ -15,6 +15,13 @@ ASSIGNMENT = re.compile(
     re.IGNORECASE,
 )
 
+# A literal first argument to a known password hashing API is a credential
+# even if the assignment target is named hash or the password is short.
+HASH_PASSWORD = re.compile(
+    r"(?<![\w$])(?:bcrypt(?:js)?\s*\.\s*hash(?:Sync)?|argon2\s*\.\s*hash)"
+    r"\s*\(\s*(?P<quote>['\"`])(?P<value>(?:\\[^\r\n]|(?!(?P=quote))[^\\\r\n])*)(?P=quote)\s*(?=[,)])"
+)
+
 # Names ending in these words usually hold UI text or settings, not secrets
 SKIP_NAME_SUFFIX = re.compile(
     r"(?:label|placeholder|hint|message|text|regex|pattern|type|field|error|title)$",
@@ -45,6 +52,15 @@ def redact(line, value):
     return line.replace(value, value[:2] + "****")
 
 
+def redact_hash_passwords(line):
+    for match in reversed(list(HASH_PASSWORD.finditer(line))):
+        if match.group("quote") == "`" and "${" in match.group("value"):
+            continue
+        start, end = match.span("value")
+        line = line[:start] + "****" + line[end:]
+    return line
+
+
 def credential_findings(path, number, line):
     findings = []
     for match in ASSIGNMENT.finditer(line):
@@ -67,13 +83,35 @@ def credential_findings(path, number, line):
                 cwe="CWE-798",
                 file=path,
                 line=number,
-                code=redact(line.strip(), value),
+                code=redact(redact_hash_passwords(line).strip(), value),
                 why=(
                     "This looks like a placeholder, but if it is ever replaced with a real value in code it will be exposed."
                     if placeholder
                     else "Credentials stored in source code are visible to anyone with the code, including its version history."
                 ),
                 fix="Load the value from an environment variable or a secrets manager. If a real secret was committed, rotate it first, then remove it.",
+            )
+        )
+    for match in HASH_PASSWORD.finditer(line):
+        value = match.group("value")
+        if match.group("quote") == "`" and "${" in value:
+            continue  # interpolated template, not a fixed password
+        placeholder = PLACEHOLDER.search(value) is not None
+        findings.append(
+            Finding(
+                rule_id="VV-CRY-002" if placeholder else "VV-CRY-001",
+                title=(
+                    "Possible placeholder credential in source"
+                    if placeholder
+                    else "Hardcoded credential in source"
+                ),
+                severity="medium" if placeholder else "high",
+                cwe="CWE-798",
+                file=path,
+                line=number,
+                code=redact_hash_passwords(line).strip(),
+                why="A fixed password is passed directly to a password hashing function. Hashing protects the stored hash, not the plaintext value embedded in source code.",
+                fix="Load the password from an environment variable or a secrets manager, or require secure administrator setup. Rotate any real exposed password.",
             )
         )
     return findings
@@ -140,7 +178,7 @@ def line_check_findings(path, number, line):
                 cwe=c["cwe"],
                 file=path,
                 line=number,
-                code=line.strip(),
+                code=redact_hash_passwords(line).strip(),
                 why=c["why"],
                 fix=c["fix"],
             )
